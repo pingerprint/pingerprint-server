@@ -40,4 +40,4 @@ Testcontainers가 테스트용 MySQL을 자동으로 띄우므로 DB나 환경�
 ./gradlew test
 ```
 
-DB를 사용하는 테스트에는 `@ActiveProfiles("test")`와 `@Import(TestcontainersConfiguration.class)`를 붙입니다.
+DB를 사용하는 테스트에는 `@IntegrationTest`를 붙입니다.
