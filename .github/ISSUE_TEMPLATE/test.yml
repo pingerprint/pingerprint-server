@@ -17,3 +17,8 @@ body:
       value: "- [ ] "
     validations:
       required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 💡 참고 자료
