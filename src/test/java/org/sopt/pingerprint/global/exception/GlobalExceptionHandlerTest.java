@@ -11,10 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import java.net.URI;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.sopt.pingerprint.global.common.code.GlobalErrorCode;
 import org.sopt.pingerprint.global.common.code.GlobalSuccessCode;
 import org.sopt.pingerprint.global.common.response.BaseResponse;
@@ -23,8 +24,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -102,13 +105,21 @@ class GlobalExceptionHandlerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/test/param", "/test/param?page=abc", "/test/header"})
-  @DisplayName("필수 값이 없거나 형식이 틀리면 400으로 응답한다")
-  void invalidRequest(String url) throws Exception {
+  @CsvSource({
+    "/test/param, page, 필수 요청 값입니다.",
+    "/test/header, X-Test, 필수 요청 값입니다.",
+    "/test/cookie, token, 필수 요청 값입니다.",
+    "/test/path/%20, id, 필수 요청 값입니다.",
+    "/test/param?page=abc, page, 요청 값의 형식이 올바르지 않습니다.",
+    "/test/path/abc, id, 요청 값의 형식이 올바르지 않습니다."
+  })
+  @DisplayName("필수 값이 없거나 형식이 틀리면 어떤 값이 잘못됐는지 400으로 응답한다")
+  void invalidRequest(String url, String field, String message) throws Exception {
     mockMvc
-        .perform(get(url))
+        .perform(get(URI.create(url)))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("GLB-E001"));
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data['" + field + "']").value(message));
   }
 
   @Test
@@ -192,6 +203,16 @@ class GlobalExceptionHandlerTest {
 
     @GetMapping("/test/header")
     BaseResponse<Void> header(@RequestHeader("X-Test") String header) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/cookie")
+    BaseResponse<Void> cookie(@CookieValue("token") String token) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/path/{id}")
+    BaseResponse<Void> path(@PathVariable Long id) {
       return BaseResponse.success(GlobalSuccessCode.OK);
     }
 

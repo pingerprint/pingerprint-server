@@ -14,7 +14,10 @@ import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingPathVariableException;
+import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingRequestValueException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -25,6 +28,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+  private static final String MISSING_VALUE_MESSAGE = "필수 요청 값입니다.";
+  private static final String INVALID_FORMAT_MESSAGE = "요청 값의 형식이 올바르지 않습니다.";
 
   @ExceptionHandler(BaseException.class)
   public ResponseEntity<BaseResponse<Void>> handleBaseException(
@@ -87,12 +93,39 @@ public class GlobalExceptionHandler {
     return invalidRequest(errors);
   }
 
+  /** 필수 파라미터, 헤더, 쿠키, 경로 변수가 없는 경우. */
+  @ExceptionHandler(MissingRequestValueException.class)
+  public ResponseEntity<?> handleMissingRequestValue(
+      MissingRequestValueException e, HttpServletRequest request) {
+    // 경로 변수가 변환 전부터 없으면 @PathVariable 이름이 URL과 다른 서버 코드의 문제다.
+    if (e instanceof MissingPathVariableException && !e.isMissingAfterConversion()) {
+      return handleUnexpectedException(e, request);
+    }
+
+    logClientError(e, request);
+    String name =
+        switch (e) {
+          case MissingServletRequestParameterException ex -> ex.getParameterName();
+          case MissingRequestHeaderException ex -> ex.getHeaderName();
+          case MissingRequestCookieException ex -> ex.getCookieName();
+          case MissingPathVariableException ex -> ex.getVariableName();
+          default -> null;
+        };
+    return name == null
+        ? failure(GlobalErrorCode.INVALID_REQUEST)
+        : invalidRequest(Map.of(name, MISSING_VALUE_MESSAGE));
+  }
+
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<BaseResponse<Map<String, String>>> handleTypeMismatch(
+      MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+    logClientError(e, request);
+    return invalidRequest(Map.of(e.getName(), INVALID_FORMAT_MESSAGE));
+  }
+
   @ExceptionHandler({
     ConstraintViolationException.class,
-    HttpMessageNotReadableException.class,
-    MethodArgumentTypeMismatchException.class,
-    MissingRequestHeaderException.class,
-    MissingServletRequestParameterException.class
+    HttpMessageNotReadableException.class
   })
   public ResponseEntity<BaseResponse<Void>> handleInvalidRequest(
       Exception e, HttpServletRequest request) {
@@ -141,7 +174,7 @@ public class GlobalExceptionHandler {
 
   /** 타입 변환 실패의 기본 메시지에는 내부 클래스명이 담기므로 응답에 노출하지 않는다. */
   private String toMessage(FieldError error) {
-    return error.isBindingFailure() ? "요청 값의 형식이 올바르지 않습니다." : error.getDefaultMessage();
+    return error.isBindingFailure() ? INVALID_FORMAT_MESSAGE : error.getDefaultMessage();
   }
 
   /** 예외 메시지에는 사용자가 입력한 값이 담길 수 있어 예외 종류만 남긴다. */
