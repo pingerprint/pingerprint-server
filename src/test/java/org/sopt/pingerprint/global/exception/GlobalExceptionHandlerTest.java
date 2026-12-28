@@ -86,7 +86,7 @@ class GlobalExceptionHandlerTest {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("GLB-E008"))
-        .andExpect(jsonPath("$.message").value("이미 처리된 요청입니다."))
+        .andExpect(jsonPath("$.message").value("이미 존재하는 리소스입니다."))
         .andExpect(jsonPath("$.data").doesNotExist())
         .andExpect(content().string(not(containsString("internal-detail"))));
   }
