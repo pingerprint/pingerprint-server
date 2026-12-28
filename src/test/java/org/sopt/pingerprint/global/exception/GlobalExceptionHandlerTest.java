@@ -3,6 +3,7 @@ package org.sopt.pingerprint.global.exception;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,6 +22,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.net.URI;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +34,7 @@ import org.sopt.pingerprint.global.common.response.BaseResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.validation.annotation.Validated;
@@ -43,7 +46,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest({
   GlobalExceptionHandlerTest.TestController.class,
@@ -220,8 +228,145 @@ class GlobalExceptionHandlerTest {
         .andExpect(content().string(not(containsString("internal-detail"))));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"/test/alias", "/test/validated/alias"})
+  @DisplayName("파라미터 검증 실패의 키는 자바 변수명이 아니라 요청에 쓰인 이름이다")
+  void aliasedParameter(String url) throws Exception {
+    mockMvc
+        .perform(get(url).param("user_id", "0"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.data.user_id").value("1 이상이어야 합니다."))
+        .andExpect(jsonPath("$.data.userId").doesNotExist());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/test/list", "/test/validated/list"})
+  @DisplayName("목록 본문의 검증에 실패하면 항목의 위치를 키에 포함한다")
+  void invalidListItems(String url) throws Exception {
+    mockMvc
+        .perform(
+            post(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("[{\"name\":\"\"},{\"name\":\"a\"},{\"name\":\"\"}]"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.data.length()").value(2))
+        .andExpect(jsonPath("$.data['[0].name']").value("이름은 필수입니다."))
+        .andExpect(jsonPath("$.data['[2].name']").value("이름은 필수입니다."));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/test/tags", "/test/validated/tags"})
+  @DisplayName("목록 파라미터의 검증에 실패하면 이름과 위치를 키로 쓴다")
+  void invalidListParameter(String url) throws Exception {
+    mockMvc
+        .perform(get(url).param("tag", "a", " "))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.data.length()").value(1))
+        .andExpect(jsonPath("$.data['tag[1]']").value("태그는 필수입니다."));
+  }
+
+  @Test
+  @DisplayName("필수 파일이 없으면 파트 이름과 함께 400으로 응답한다")
+  void missingPart() throws Exception {
+    mockMvc
+        .perform(multipart("/test/file"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data.file").value("필수 요청 값입니다."));
+  }
+
+  @Test
+  @DisplayName("파일 업로드 API에 multipart가 아닌 요청을 보내면 400으로 응답한다")
+  void notMultipart() throws Exception {
+    mockMvc
+        .perform(post("/test/file").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GLB-E001"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "/test/too-large, 413, GLB-E010",
+    "/test/condition, 400, GLB-E001",
+    "/test/response-status, 404, GLB-E004",
+    "/test/annotated-status, 410, GLB-E001",
+    "/test/server-status, 500, GLB-E005"
+  })
+  @DisplayName("예외에 지정된 상태가 4xx면 그대로, 5xx면 500으로 응답하고 내부 정보는 숨긴다")
+  void exceptionStatus(String url, int status, String code) throws Exception {
+    mockMvc
+        .perform(get(url))
+        .andExpect(status().is(status))
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value(code))
+        .andExpect(content().string(not(containsString("internal-detail"))));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"/test/success, application/xml", "/test/csv, application/json"})
+  @DisplayName("지원하지 않는 Accept는 공통 형식의 406으로 응답한다")
+  void notAcceptable(String url, String accept) throws Exception {
+    mockMvc
+        .perform(get(url).accept(accept))
+        .andExpect(status().isNotAcceptable())
+        .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.code").value("GLB-E011"));
+  }
+
   @RestController
   static class TestController {
+
+    @GetMapping("/test/alias")
+    BaseResponse<Void> alias(
+        @RequestParam("user_id") @Min(value = 1, message = "1 이상이어야 합니다.") int userId) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @PostMapping("/test/list")
+    BaseResponse<Void> list(@RequestBody List<@Valid TestRequest> requests) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/tags")
+    BaseResponse<Void> tags(
+        @RequestParam("tag") List<@NotBlank(message = "태그는 필수입니다.") String> tags) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @PostMapping("/test/file")
+    BaseResponse<Void> file(@RequestPart("file") MultipartFile file) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/too-large")
+    BaseResponse<Void> tooLarge() {
+      throw new MaxUploadSizeExceededException(1);
+    }
+
+    @GetMapping(value = "/test/condition", params = "required")
+    BaseResponse<Void> condition() {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/response-status")
+    BaseResponse<Void> responseStatus() {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "internal-detail");
+    }
+
+    @GetMapping("/test/annotated-status")
+    BaseResponse<Void> annotatedStatus() {
+      throw new GoneException();
+    }
+
+    @GetMapping("/test/server-status")
+    BaseResponse<Void> serverStatus() {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "internal-detail");
+    }
+
+    @GetMapping(value = "/test/csv", produces = "text/csv")
+    String csv() {
+      return "a,b";
+    }
 
     @GetMapping("/test/success")
     BaseResponse<String> success() {
@@ -291,6 +436,23 @@ class GlobalExceptionHandlerTest {
       return BaseResponse.success(GlobalSuccessCode.OK);
     }
 
+    @GetMapping("/test/validated/alias")
+    public BaseResponse<Void> alias(
+        @RequestParam("user_id") @Min(value = 1, message = "1 이상이어야 합니다.") int userId) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @PostMapping("/test/validated/list")
+    public BaseResponse<Void> list(@RequestBody List<@Valid TestRequest> requests) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/validated/tags")
+    public BaseResponse<Void> tags(
+        @RequestParam("tag") List<@NotBlank(message = "태그는 필수입니다.") String> tags) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
     @GetMapping("/test/validated/service")
     public BaseResponse<Void> service() {
       validatedService.save(0);
@@ -307,6 +469,14 @@ class GlobalExceptionHandlerTest {
   static class ValidatedService {
 
     public void save(@Min(value = 1, message = "internal-detail") int value) {}
+  }
+
+  @ResponseStatus(HttpStatus.GONE)
+  static class GoneException extends RuntimeException {
+
+    GoneException() {
+      super("internal-detail");
+    }
   }
 
   record TestRequest(@NotBlank(message = "이름은 필수입니다.") String name) {}

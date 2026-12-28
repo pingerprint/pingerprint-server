@@ -3,6 +3,7 @@ package org.sopt.pingerprint.global.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -11,13 +12,16 @@ import org.sopt.pingerprint.global.common.code.ErrorCode;
 import org.sopt.pingerprint.global.common.code.GlobalErrorCode;
 import org.sopt.pingerprint.global.common.response.BaseResponse;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.CollectionUtils;
-import org.springframework.util.StringUtils;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingPathVariableException;
@@ -26,9 +30,13 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingRequestValueException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
@@ -77,7 +85,7 @@ public class GlobalExceptionHandler {
       HandlerMethodValidationException e, HttpServletRequest request) {
     // 반환값 검증 실패는 서버 오류
     if (e.isForReturnValue()) {
-      return handleUnexpectedException(e, request);
+      return serverError(e, request);
     }
 
     logClientError(e, request);
@@ -88,15 +96,12 @@ public class GlobalExceptionHandler {
                 result
                     .getResolvableErrors()
                     .forEach(
-                        error -> {
-                          if (error instanceof FieldError fieldError) {
-                            errors.putIfAbsent(fieldError.getField(), toMessage(fieldError));
-                          } else {
+                        error ->
                             errors.putIfAbsent(
-                                result.getMethodParameter().getParameterName(),
-                                error.getDefaultMessage());
-                          }
-                        }));
+                                ValidationErrorKey.of(result, error),
+                                error instanceof FieldError fieldError
+                                    ? toMessage(fieldError)
+                                    : error.getDefaultMessage())));
     return invalidRequest(errors);
   }
 
@@ -107,16 +112,14 @@ public class GlobalExceptionHandler {
     Set<ConstraintViolation<?>> violations = e.getConstraintViolations();
     if (CollectionUtils.isEmpty(violations)
         || !violations.stream().allMatch(this::isControllerParameterViolation)) {
-      return handleUnexpectedException(e, request);
+      return serverError(e, request);
     }
 
     logClientError(e, request);
     Map<String, String> errors = new LinkedHashMap<>();
     violations.forEach(
         violation ->
-            errors.putIfAbsent(
-                StringUtils.unqualify(violation.getPropertyPath().toString()),
-                violation.getMessage()));
+            errors.putIfAbsent(ValidationErrorKey.of(violation), violation.getMessage()));
     return invalidRequest(errors);
   }
 
@@ -125,7 +128,7 @@ public class GlobalExceptionHandler {
       MissingRequestValueException e, HttpServletRequest request) {
     // 변환 전부터 없는 경로 변수는 @PathVariable 이름이 URL과 다른 서버 오류
     if (e instanceof MissingPathVariableException && !e.isMissingAfterConversion()) {
-      return handleUnexpectedException(e, request);
+      return serverError(e, request);
     }
 
     logClientError(e, request);
@@ -140,6 +143,27 @@ public class GlobalExceptionHandler {
     return name == null
         ? failure(GlobalErrorCode.INVALID_REQUEST)
         : invalidRequest(Map.of(name, MISSING_VALUE_MESSAGE));
+  }
+
+  @ExceptionHandler(MissingServletRequestPartException.class)
+  public ResponseEntity<BaseResponse<Map<String, String>>> handleMissingRequestPart(
+      MissingServletRequestPartException e, HttpServletRequest request) {
+    logClientError(e, request);
+    return invalidRequest(Map.of(e.getRequestPartName(), MISSING_VALUE_MESSAGE));
+  }
+
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<BaseResponse<Void>> handleMaxUploadSizeExceeded(
+      MaxUploadSizeExceededException e, HttpServletRequest request) {
+    logClientError(e, request);
+    return failure(GlobalErrorCode.PAYLOAD_TOO_LARGE);
+  }
+
+  @ExceptionHandler(MultipartException.class)
+  public ResponseEntity<BaseResponse<Void>> handleMultipart(
+      MultipartException e, HttpServletRequest request) {
+    logClientError(e, request);
+    return failure(GlobalErrorCode.INVALID_REQUEST);
   }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -177,11 +201,41 @@ public class GlobalExceptionHandler {
     return failure(GlobalErrorCode.UNSUPPORTED_MEDIA_TYPE);
   }
 
+  /** 예외에 지정된 HTTP 상태가 4xx면 유지하고, 그 외에는 500. */
   @ExceptionHandler(Exception.class)
-  public ResponseEntity<BaseResponse<Void>> handleUnexpectedException(
+  public ResponseEntity<BaseResponse<Void>> handleException(
       Exception e, HttpServletRequest request) {
+    HttpStatusCode status = resolveStatus(e);
+    if (!status.is4xxClientError()) {
+      return serverError(e, request);
+    }
+
+    logClientError(e, request);
+    // Accept 헤더와 관계없이 공통 형식으로 응답
+    return ResponseEntity.status(status)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(BaseResponse.failure(toErrorCode(status)));
+  }
+
+  private ResponseEntity<BaseResponse<Void>> serverError(Exception e, HttpServletRequest request) {
     log.error("[UnexpectedException] {} {}", request.getMethod(), request.getRequestURI(), e);
     return failure(GlobalErrorCode.INTERNAL_SERVER_ERROR);
+  }
+
+  private HttpStatusCode resolveStatus(Exception e) {
+    if (e instanceof ErrorResponse errorResponse) {
+      return errorResponse.getStatusCode();
+    }
+    ResponseStatus responseStatus =
+        AnnotatedElementUtils.findMergedAnnotation(e.getClass(), ResponseStatus.class);
+    return responseStatus == null ? HttpStatus.INTERNAL_SERVER_ERROR : responseStatus.code();
+  }
+
+  private ErrorCode toErrorCode(HttpStatusCode status) {
+    return Arrays.stream(GlobalErrorCode.values())
+        .filter(errorCode -> errorCode.getHttpStatus().isSameCodeAs(status))
+        .findFirst()
+        .orElse(GlobalErrorCode.INVALID_REQUEST);
   }
 
   private ResponseEntity<BaseResponse<Void>> failure(ErrorCode errorCode) {

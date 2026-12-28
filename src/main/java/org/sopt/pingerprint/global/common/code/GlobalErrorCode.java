@@ -16,7 +16,9 @@ public enum GlobalErrorCode implements ErrorCode {
   TOO_MANY_REQUESTS("GLB-E007", HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."),
   DUPLICATE_RESOURCE("GLB-E008", HttpStatus.CONFLICT, "이미 존재하는 리소스입니다."),
   UNSUPPORTED_MEDIA_TYPE(
-      "GLB-E009", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다.");
+      "GLB-E009", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다."),
+  PAYLOAD_TOO_LARGE("GLB-E010", HttpStatus.CONTENT_TOO_LARGE, "업로드 가능한 크기를 초과했습니다."),
+  NOT_ACCEPTABLE("GLB-E011", HttpStatus.NOT_ACCEPTABLE, "지원하지 않는 응답 형식입니다.");
 
   private final String code;
   private final HttpStatus httpStatus;
