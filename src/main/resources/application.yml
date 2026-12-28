@@ -1,12 +1,17 @@
 spring:
   application:
     name: pingerprint-server
+  profiles:
+    default: local
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # NOW() 등 DB 함수도 한국 시간 사용
+      connection-init-sql: SET time_zone = '+09:00'
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
