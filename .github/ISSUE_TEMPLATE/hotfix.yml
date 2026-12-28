@@ -1,0 +1,19 @@
+name: "🚑 hotfix"
+description: "배포 후 긴급 수정"
+title: "[HOTFIX] "
+labels: ["🚑 hotfix"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 🚨 문제 상황
+    validations:
+      required: true
+
+  - type: textarea
+    id: tasks
+    attributes:
+      label: ✅ 작업 내용
+      value: "- [ ] "
+    validations:
+      required: true

@@ -1,0 +1,19 @@
+name: "♻️ refactor"
+description: "기능 변화 없는 코드 개선"
+title: "[REFACTOR] "
+labels: ["♻️ refactor"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 📌 작업 배경
+    validations:
+      required: true
+
+  - type: textarea
+    id: tasks
+    attributes:
+      label: ✅ 작업 내용
+      value: "- [ ] "
+    validations:
+      required: true
