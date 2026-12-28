@@ -1,4 +1,3 @@
-# 로컬 개발 전용 DB. 서버를 실행하면 자동으로 켜진다.
 services:
   mysql:
     image: mysql:8.4
@@ -8,7 +7,7 @@ services:
       MYSQL_PASSWORD: pingerprint
       MYSQL_ROOT_PASSWORD: pingerprint
     ports:
-      # 직접 설치한 MySQL(3306)과 겹치지 않도록 3307을 쓴다.
+      # 로컬에 설치된 MySQL(3306)과 충돌 방지
       - "127.0.0.1:3307:3306"
     volumes:
       - mysql-data:/var/lib/mysql
