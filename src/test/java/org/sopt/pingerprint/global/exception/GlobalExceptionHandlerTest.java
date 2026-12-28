@@ -8,10 +8,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Payload;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.net.URI;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -84,6 +92,19 @@ class GlobalExceptionHandlerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("GLB-E001"))
         .andExpect(jsonPath("$.data.name").value("이름은 필수입니다."));
+  }
+
+  @Test
+  @DisplayName("객체 단위 검증에 실패하면 객체 이름과 메시지를 400으로 응답한다")
+  void invalidObject() throws Exception {
+    mockMvc
+        .perform(
+            post("/test/object")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"start\":2,\"end\":1}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data.testRange").value("시작은 끝보다 클 수 없습니다."));
   }
 
   @Test
@@ -203,6 +224,11 @@ class GlobalExceptionHandlerTest {
       return BaseResponse.success(GlobalSuccessCode.OK);
     }
 
+    @PostMapping("/test/object")
+    BaseResponse<Void> object(@Valid @RequestBody TestRange range) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
     @GetMapping("/test/param")
     BaseResponse<Void> param(@RequestParam @Min(value = 1, message = "1 이상이어야 합니다.") int page) {
       return BaseResponse.success(GlobalSuccessCode.OK);
@@ -242,4 +268,27 @@ class GlobalExceptionHandlerTest {
   record TestRequest(@NotBlank(message = "이름은 필수입니다.") String name) {}
 
   record TestCondition(Integer size) {}
+
+  @ValidRange
+  record TestRange(int start, int end) {}
+
+  @Target(ElementType.TYPE)
+  @Retention(RetentionPolicy.RUNTIME)
+  @Constraint(validatedBy = RangeValidator.class)
+  @interface ValidRange {
+
+    String message() default "시작은 끝보다 클 수 없습니다.";
+
+    Class<?>[] groups() default {};
+
+    Class<? extends Payload>[] payload() default {};
+  }
+
+  static class RangeValidator implements ConstraintValidator<ValidRange, TestRange> {
+
+    @Override
+    public boolean isValid(TestRange range, ConstraintValidatorContext context) {
+      return range.start() <= range.end();
+    }
+  }
 }

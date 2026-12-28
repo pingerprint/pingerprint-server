@@ -60,6 +60,9 @@ public class GlobalExceptionHandler {
     logClientError(e, request);
     Map<String, String> errors = new LinkedHashMap<>();
     e.getFieldErrors().forEach(error -> errors.putIfAbsent(error.getField(), toMessage(error)));
+    // 클래스에 붙인 검증처럼 특정 필드에 속하지 않는 오류는 객체 이름을 키로 쓴다.
+    e.getGlobalErrors()
+        .forEach(error -> errors.putIfAbsent(error.getObjectName(), error.getDefaultMessage()));
     return invalidRequest(errors);
   }
 
