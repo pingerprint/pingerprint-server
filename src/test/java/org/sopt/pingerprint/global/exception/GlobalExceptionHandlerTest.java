@@ -11,21 +11,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
-import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Payload;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.net.URI;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.sopt.pingerprint.global.common.code.GlobalErrorCode;
 import org.sopt.pingerprint.global.common.code.GlobalSuccessCode;
 import org.sopt.pingerprint.global.common.response.BaseResponse;
@@ -34,6 +34,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -44,8 +45,15 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@WebMvcTest(GlobalExceptionHandlerTest.TestController.class)
-@Import(GlobalExceptionHandlerTest.TestController.class)
+@WebMvcTest({
+  GlobalExceptionHandlerTest.TestController.class,
+  GlobalExceptionHandlerTest.ValidatedController.class
+})
+@Import({
+  GlobalExceptionHandlerTest.TestController.class,
+  GlobalExceptionHandlerTest.ValidatedController.class,
+  GlobalExceptionHandlerTest.ValidatedService.class
+})
 class GlobalExceptionHandlerTest {
 
   @Autowired private MockMvc mockMvc;
@@ -192,10 +200,21 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("서버 내부의 검증 실패는 클라이언트 오류가 아니라 500으로 응답한다")
-  void serverSideConstraintViolation() throws Exception {
+  @DisplayName("컨트롤러에 @Validated가 있어도 파라미터 검증 실패는 400으로 응답한다")
+  void validatedControllerParameter() throws Exception {
     mockMvc
-        .perform(get("/test/constraint-violation"))
+        .perform(get("/test/validated/param").param("page", "0"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data.page").value("1 이상이어야 합니다."));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/test/validated/service", "/test/validated/return"})
+  @DisplayName("서비스나 반환값의 검증 실패는 클라이언트 오류가 아니라 500으로 응답한다")
+  void serverSideConstraintViolation(String url) throws Exception {
+    mockMvc
+        .perform(get(url))
         .andExpect(status().isInternalServerError())
         .andExpect(jsonPath("$.code").value("GLB-E005"))
         .andExpect(content().string(not(containsString("internal-detail"))));
@@ -254,15 +273,40 @@ class GlobalExceptionHandlerTest {
       return BaseResponse.success(GlobalSuccessCode.OK);
     }
 
-    @GetMapping("/test/constraint-violation")
-    BaseResponse<Void> constraintViolation() {
-      throw new ConstraintViolationException("internal-detail", Set.of());
-    }
-
     @GetMapping("/test/unexpected")
     BaseResponse<Void> unexpected() {
       throw new IllegalStateException("internal-detail");
     }
+  }
+
+  @Validated
+  @RestController
+  static class ValidatedController {
+
+    @Autowired private ValidatedService validatedService;
+
+    @GetMapping("/test/validated/param")
+    public BaseResponse<Void> param(
+        @RequestParam @Min(value = 1, message = "1 이상이어야 합니다.") int page) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/validated/service")
+    public BaseResponse<Void> service() {
+      validatedService.save(0);
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/validated/return")
+    public @NotNull(message = "internal-detail") BaseResponse<Void> returnValue() {
+      return null;
+    }
+  }
+
+  @Validated
+  static class ValidatedService {
+
+    public void save(@Min(value = 1, message = "internal-detail") int value) {}
   }
 
   record TestRequest(@NotBlank(message = "이름은 필수입니다.") String name) {}

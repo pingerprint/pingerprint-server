@@ -1,14 +1,21 @@
 package org.sopt.pingerprint.global.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.sopt.pingerprint.global.common.code.ErrorCode;
 import org.sopt.pingerprint.global.common.code.GlobalErrorCode;
 import org.sopt.pingerprint.global.common.response.BaseResponse;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.stereotype.Controller;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -95,6 +102,30 @@ public class GlobalExceptionHandler {
     return invalidRequest(errors);
   }
 
+  /**
+   * {@code @Validated}를 붙인 클래스나 엔티티의 검증 실패.
+   *
+   * <p>컨트롤러로 들어온 값이 잘못된 경우만 클라이언트 오류이고, 서비스나 엔티티에서 발생했다면 서버 오류다.
+   */
+  @ExceptionHandler(ConstraintViolationException.class)
+  public ResponseEntity<?> handleConstraintViolation(
+      ConstraintViolationException e, HttpServletRequest request) {
+    Set<ConstraintViolation<?>> violations = e.getConstraintViolations();
+    if (CollectionUtils.isEmpty(violations)
+        || !violations.stream().allMatch(this::isControllerParameterViolation)) {
+      return handleUnexpectedException(e, request);
+    }
+
+    logClientError(e, request);
+    Map<String, String> errors = new LinkedHashMap<>();
+    violations.forEach(
+        violation ->
+            errors.putIfAbsent(
+                StringUtils.unqualify(violation.getPropertyPath().toString()),
+                violation.getMessage()));
+    return invalidRequest(errors);
+  }
+
   /** 필수 파라미터, 헤더, 쿠키, 경로 변수가 없는 경우. */
   @ExceptionHandler(MissingRequestValueException.class)
   public ResponseEntity<?> handleMissingRequestValue(
@@ -153,11 +184,6 @@ public class GlobalExceptionHandler {
     return failure(GlobalErrorCode.UNSUPPORTED_MEDIA_TYPE);
   }
 
-  /**
-   * 별도로 처리하지 않은 예외는 모두 서버 오류로 본다.
-   *
-   * <p>서비스나 엔티티 검증에서 발생하는 {@code ConstraintViolationException}도 여기에 해당한다.
-   */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<BaseResponse<Void>> handleUnexpectedException(
       Exception e, HttpServletRequest request) {
@@ -174,6 +200,11 @@ public class GlobalExceptionHandler {
     ErrorCode errorCode = GlobalErrorCode.INVALID_REQUEST;
     return ResponseEntity.status(errorCode.getHttpStatus())
         .body(BaseResponse.failure(errorCode, errors));
+  }
+
+  private boolean isControllerParameterViolation(ConstraintViolation<?> violation) {
+    return violation.getExecutableParameters() != null
+        && AnnotatedElementUtils.hasAnnotation(violation.getRootBeanClass(), Controller.class);
   }
 
   /** 타입 변환 실패의 기본 메시지에는 내부 클래스명이 담기므로 응답에 노출하지 않는다. */
