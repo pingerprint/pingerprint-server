@@ -8,6 +8,9 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # NOW() 같은 DB 함수도 서버와 같은 한국 시간을 쓰도록 맞춘다.
+      connection-init-sql: SET time_zone = '+09:00'
   jpa:
     open-in-view: false
     hibernate:

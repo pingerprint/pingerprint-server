@@ -40,4 +40,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 테스트는 main()을 거치지 않으므로 서버와 같은 시간대를 따로 지정한다.
+	systemProperty 'user.timezone', 'Asia/Seoul'
 }
