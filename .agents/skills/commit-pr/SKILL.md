@@ -30,13 +30,14 @@ description: 변경 내용을 팀 규칙에 맞게 커밋하고 PR 제목과 본
 
 사용자가 요청했을 때만 한다.
 
-1. 현재 브랜치, 원격 주소, 올라갈 커밋 목록(`git log origin/develop..HEAD --oneline`)을 보여주고 **승인을 받는다.**
+1. `git fetch --prune origin` 후 현재 브랜치, 원격 주소, 올라갈 커밋 목록을 보여주고 **승인을 받는다.**
+   커밋 목록은 `git log "origin/<현재 브랜치>..HEAD" --oneline`으로 확인한다. 원격에 현재 브랜치가 없으면 `git log "origin/<PR 대상 브랜치>..HEAD" --oneline`을 쓴다.
 2. `git push -u origin HEAD`를 실행한다.
 3. 거절되면 강제로 올리거나 임의로 pull, rebase하지 않고 원인을 알린다.
 
 ## PR
 
-1. `git fetch origin` 후 대상 브랜치와 비교해 전체 변경을 확인한다. (`git log origin/develop..HEAD`, `git diff origin/develop...HEAD`)
+1. `git fetch origin` 후 PR 대상 브랜치와 비교해 전체 변경을 확인한다. (`git log "origin/<PR 대상 브랜치>..HEAD"`, `git diff "origin/<PR 대상 브랜치>...HEAD"`)
 2. `.github/PULL_REQUEST_TEMPLATE.md`를 채운다. 검증 내용은 실제로 확인한 항목만 체크한다.
 3. 제목, 대상 브랜치, 본문 초안을 복사할 수 있게 출력한다. 기본은 여기까지다.
 4. 사용자가 PR 생성까지 요청했으면 초안에 대해 **승인을 받는다.** 그 후 본문을 저장소 밖의 임시 UTF-8 파일에 저장하고 실행한다.

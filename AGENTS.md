@@ -49,20 +49,30 @@ Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 사용한다.
 ./gradlew build -x test                                   # 컴파일, 패키징
 ./gradlew test                                            # 전체 테스트
 ./gradlew test --tests "org.sopt.pingerprint.클래스명"      # 테스트 하나
-./gradlew bootRun --args='--spring.profiles.active=local' # 로컬 실행
+./gradlew bootRun                                         # 로컬 실행 (local 프로필)
 ```
 
-- DB와 환경변수(`DB_USERNAME`, `TEST_DB_USERNAME` 등) 준비는 `README.md`를 따른다.
-- `@SpringBootTest`처럼 DB를 쓰는 테스트에는 `@ActiveProfiles("test")`를 붙인다.
-- DB 연결 문제로 테스트를 못 하면 코드나 설정을 바꿔 우회하지 않는다. `build -x test`로 컴파일만 확인하고 알린다.
+- 로컬 실행과 DB를 쓰는 테스트는 Docker가 켜져 있어야 한다. MySQL이 자동으로 실행되므로 DB나 환경변수를 따로 준비하지 않는다.
+- DB를 쓰는 테스트에는 `@SpringBootTest` 대신 `@IntegrationTest`를 붙인다.
+- Docker나 DB 연결 문제로 테스트를 못 하면 코드나 설정을 바꿔 우회하지 않는다. `build -x test`로 컴파일만 확인하고 알린다.
 
 ## 패키지 구조
 
-기능(도메인)별로 나누고, 그 안에서 역할별로 나눈다: `org.sopt.pingerprint.domain.<도메인>.<역할>`
+`org.sopt.pingerprint` 아래를 `domain`, `global`, `infra`로 나눈다. 아래 패키지는 필요할 때 만든다.
 
-- 도메인: `member`, `verification`, `evaluation`, `analysis`, `report`
-- 역할: `controller`, `service`, `repository`, `entity`, `dto`. 필요한 것만 만든다.
-- 새 도메인이나 `domain` 밖의 새 패키지가 필요하면 만들기 전에 사용자에게 확인한다.
+- `domain.<도메인>.<역할>`: 기능별 코드
+  - 도메인: `member`, `verification`, `evaluation`, `analysis`, `report`
+  - 역할: `controller`, `service`, `repository`, `entity`, `dto`, `code`(도메인별 에러 코드)
+- `global`: 여러 도메인이 함께 쓰는 코드
+  - `common`: 공통 응답(`response`), 공통 코드(`code`), `BaseEntity`
+  - `exception`: `BaseException`, 전역 예외 처리
+  - `config`: Swagger, JPA, Web 설정
+  - `security`: 소셜 로그인, JWT
+- `infra`: 외부 서비스 연동
+  - `openai`: OpenAI API 클라이언트, 프롬프트
+  - `oauth`: 소셜 로그인 제공자 연동
+
+여기에 없는 도메인이나 패키지가 필요하면 만들기 전에 사용자에게 확인한다.
 
 ## 코드 컨벤션
 
@@ -71,11 +81,20 @@ Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 사용한다.
 - 조회 메서드는 접두사를 구분한다: `get` 단순 조회, `find` 조건 조회, `fetch` 외부 시스템 조회
 - 변경 메서드는 접두사를 구분한다: `create` 객체 생성, `save` DB 저장, `register` 가입·등록, `update` 기존 데이터 수정
 - DTO와 엔티티 등 타입 변환은 `to`, 형식 변환은 `convert`로 시작한다.
+- 모든 API 응답은 `BaseResponse`로 감싼다. 비즈니스 예외는 `BaseException`과 도메인별 `ErrorCode` enum으로 처리한다. 공통 오류는 `GlobalErrorCode`를 쓴다.
+- URL은 복수형 명사와 케밥 케이스를 쓴다. 예: `/api/v1/evaluation-requests`
+- 의존 방향은 `controller → service → repository`만 허용한다. 다른 도메인의 데이터는 그 도메인의 service로 조회한다.
+- 엔티티에 `@Setter`를 쓰지 않는다. 생성은 정적 팩토리 메서드나 빌더로, 상태 변경은 의미 있는 메서드로 한다.
+- 연관관계는 `LAZY`로 두고, 목록 조회 시 N+1을 확인한다.
+- 조회 서비스는 `@Transactional(readOnly = true)`, 변경 서비스는 `@Transactional`을 쓴다.
+- 요청 DTO는 `@Valid`로 검증하고, 엔티티를 응답으로 직접 반환하지 않는다.
 
 ## 설정과 DB
 
 - `open-in-view: false`이므로 지연 로딩은 트랜잭션 안에서 끝낸다.
-- 스키마 자동 변경(`ddl-auto: update`)은 `local` 프로필에서만 켜져 있다. 다른 프로필에서 켜지 않는다.
+- 테이블은 Flyway로 관리한다. 엔티티를 추가하거나 바꾸면 `src/main/resources/db/migration`에 `V번호__설명.sql` 파일을 함께 추가한다. 예: `V1__create_member_table.sql`
+- `develop`에 머지된 마이그레이션 파일은 수정하지 않고 새 번호로 추가한다. 번호가 겹치면 나중에 머지하는 쪽이 번호를 올린다.
+- `ddl-auto`는 모든 환경에서 `validate`다. 테이블을 자동으로 바꾸는 값(`update`, `create` 등)으로 바꾸지 않는다.
 - 비밀값은 환경변수로만 받는다. 새 환경변수를 추가하면 README에 이름과 용도만 적는다.
 
 ## Git 규칙
@@ -89,7 +108,7 @@ Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 사용한다.
 - 이슈와 브랜치 타입: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`(빌드·설정·의존성), `deploy`(배포·CI/CD·인프라), `hotfix`(배포 후 긴급 수정)
 - 커밋에만 추가로 쓰는 타입: `style`(포맷), `comment`(주석), `rename`(이름 변경·이동만), `remove`(삭제만). 긴급 수정 커밋은 `!HOTFIX`를 쓴다.
 - 이슈 템플릿은 `.github/ISSUE_TEMPLATE/<타입>.yml`이다.
-- 이슈를 먼저 만들고, `develop`에서 브랜치를 만들어 `develop`으로 PR을 보낸다.
+- 이슈를 먼저 만든다. `hotfix`가 아니면 `develop`에서 브랜치를 만들어 `develop`으로 PR을 보낸다.
 - Git-flow를 따른다. `main`은 배포, `develop`은 개발 기준 브랜치다. `hotfix`는 `main`에서 시작하고, PR 대상은 사용자에게 확인한다.
 - Squash 머지 때 PR 번호가 자동으로 붙으므로 커밋과 PR 제목에 이슈 번호를 쓰지 않는다. 이슈는 PR 본문의 `Closes #번호`로 연결한다.
 - 커밋 메시지만 봐도 변경 이유를 알 수 있게 쓴다.
