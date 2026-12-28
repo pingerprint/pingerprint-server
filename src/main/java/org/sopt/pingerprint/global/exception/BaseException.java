@@ -13,7 +13,7 @@ public class BaseException extends RuntimeException {
     this.errorCode = errorCode;
   }
 
-  /** detail은 로그에만 남고 응답에는 포함되지 않는다. */
+  /** detail은 로그 전용이며 응답에는 미포함. */
   public BaseException(ErrorCode errorCode, String detail) {
     super(detail);
     this.errorCode = errorCode;

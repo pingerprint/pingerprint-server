@@ -60,24 +60,22 @@ public class GlobalExceptionHandler {
     return failure(errorCode);
   }
 
-  /** {@code @RequestBody}, {@code @ModelAttribute} 객체의 검증 실패. */
   @ExceptionHandler(BindException.class)
   public ResponseEntity<BaseResponse<Map<String, String>>> handleBindException(
       BindException e, HttpServletRequest request) {
     logClientError(e, request);
     Map<String, String> errors = new LinkedHashMap<>();
     e.getFieldErrors().forEach(error -> errors.putIfAbsent(error.getField(), toMessage(error)));
-    // 클래스에 붙인 검증처럼 특정 필드에 속하지 않는 오류는 객체 이름을 키로 쓴다.
+    // 특정 필드에 속하지 않는 오류는 객체 이름을 키로 사용
     e.getGlobalErrors()
         .forEach(error -> errors.putIfAbsent(error.getObjectName(), error.getDefaultMessage()));
     return invalidRequest(errors);
   }
 
-  /** {@code @RequestParam}, {@code @PathVariable} 등 메서드 파라미터의 검증 실패. */
   @ExceptionHandler(HandlerMethodValidationException.class)
   public ResponseEntity<?> handleMethodValidation(
       HandlerMethodValidationException e, HttpServletRequest request) {
-    // 반환값 검증 실패는 클라이언트가 아니라 서버의 문제다.
+    // 반환값 검증 실패는 서버 오류
     if (e.isForReturnValue()) {
       return handleUnexpectedException(e, request);
     }
@@ -102,11 +100,7 @@ public class GlobalExceptionHandler {
     return invalidRequest(errors);
   }
 
-  /**
-   * {@code @Validated}를 붙인 클래스나 엔티티의 검증 실패.
-   *
-   * <p>컨트롤러로 들어온 값이 잘못된 경우만 클라이언트 오류이고, 서비스나 엔티티에서 발생했다면 서버 오류다.
-   */
+  /** 컨트롤러 파라미터 검증 실패만 400, 서비스·엔티티 검증 실패는 500. */
   @ExceptionHandler(ConstraintViolationException.class)
   public ResponseEntity<?> handleConstraintViolation(
       ConstraintViolationException e, HttpServletRequest request) {
@@ -126,11 +120,10 @@ public class GlobalExceptionHandler {
     return invalidRequest(errors);
   }
 
-  /** 필수 파라미터, 헤더, 쿠키, 경로 변수가 없는 경우. */
   @ExceptionHandler(MissingRequestValueException.class)
   public ResponseEntity<?> handleMissingRequestValue(
       MissingRequestValueException e, HttpServletRequest request) {
-    // 경로 변수가 변환 전부터 없으면 @PathVariable 이름이 URL과 다른 서버 코드의 문제다.
+    // 변환 전부터 없는 경로 변수는 @PathVariable 이름이 URL과 다른 서버 오류
     if (e instanceof MissingPathVariableException && !e.isMissingAfterConversion()) {
       return handleUnexpectedException(e, request);
     }
@@ -207,12 +200,12 @@ public class GlobalExceptionHandler {
         && AnnotatedElementUtils.hasAnnotation(violation.getRootBeanClass(), Controller.class);
   }
 
-  /** 타입 변환 실패의 기본 메시지에는 내부 클래스명이 담기므로 응답에 노출하지 않는다. */
+  /** 타입 변환 실패의 기본 메시지는 내부 클래스명이 포함되어 응답에서 제외. */
   private String toMessage(FieldError error) {
     return error.isBindingFailure() ? INVALID_FORMAT_MESSAGE : error.getDefaultMessage();
   }
 
-  /** 예외 메시지에는 사용자가 입력한 값이 담길 수 있어 예외 종류만 남긴다. */
+  /** 예외 메시지에 사용자 입력값이 포함될 수 있어 예외 종류만 기록. */
   private void logClientError(Exception e, HttpServletRequest request) {
     log.warn(
         "[{}] {} {}", e.getClass().getSimpleName(), request.getMethod(), request.getRequestURI());
