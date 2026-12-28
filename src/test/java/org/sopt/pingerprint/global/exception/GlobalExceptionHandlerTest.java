@@ -8,10 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -168,6 +170,16 @@ class GlobalExceptionHandlerTest {
         .andExpect(content().string(not(containsString("internal-detail"))));
   }
 
+  @Test
+  @DisplayName("서버 내부의 검증 실패는 클라이언트 오류가 아니라 500으로 응답한다")
+  void serverSideConstraintViolation() throws Exception {
+    mockMvc
+        .perform(get("/test/constraint-violation"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("GLB-E005"))
+        .andExpect(content().string(not(containsString("internal-detail"))));
+  }
+
   @RestController
   static class TestController {
 
@@ -214,6 +226,11 @@ class GlobalExceptionHandlerTest {
     @GetMapping("/test/path/{id}")
     BaseResponse<Void> path(@PathVariable Long id) {
       return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @GetMapping("/test/constraint-violation")
+    BaseResponse<Void> constraintViolation() {
+      throw new ConstraintViolationException("internal-detail", Set.of());
     }
 
     @GetMapping("/test/unexpected")

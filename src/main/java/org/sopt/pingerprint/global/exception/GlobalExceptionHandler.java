@@ -1,7 +1,6 @@
 package org.sopt.pingerprint.global.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.ConstraintViolationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -123,12 +122,9 @@ public class GlobalExceptionHandler {
     return invalidRequest(Map.of(e.getName(), INVALID_FORMAT_MESSAGE));
   }
 
-  @ExceptionHandler({
-    ConstraintViolationException.class,
-    HttpMessageNotReadableException.class
-  })
-  public ResponseEntity<BaseResponse<Void>> handleInvalidRequest(
-      Exception e, HttpServletRequest request) {
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<BaseResponse<Void>> handleMessageNotReadable(
+      HttpMessageNotReadableException e, HttpServletRequest request) {
     logClientError(e, request);
     return failure(GlobalErrorCode.INVALID_REQUEST);
   }
@@ -154,6 +150,11 @@ public class GlobalExceptionHandler {
     return failure(GlobalErrorCode.UNSUPPORTED_MEDIA_TYPE);
   }
 
+  /**
+   * 별도로 처리하지 않은 예외는 모두 서버 오류로 본다.
+   *
+   * <p>서비스나 엔티티 검증에서 발생하는 {@code ConstraintViolationException}도 여기에 해당한다.
+   */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<BaseResponse<Void>> handleUnexpectedException(
       Exception e, HttpServletRequest request) {
