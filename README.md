@@ -8,14 +8,16 @@ Java 21 · Spring Boot 4.1.4 · Spring Data JPA · MySQL · Gradle
 
 ## 로컬 실행
 
-MySQL을 실행하고 `pingerprint` 데이터베이스를 생성합니다.
-`DB_USERNAME`, `DB_PASSWORD` 환경변수를 설정한 뒤 실행합니다.
+Docker를 실행한 상태에서 아래 명령어를 실행합니다.
+`compose.yaml`의 MySQL이 자동으로 켜지므로 DB나 환경변수를 따로 준비하지 않아도 됩니다.
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=local'
+./gradlew bootRun
 ```
 
-기본 DB 주소는 `localhost:3306`이며, 다른 주소를 사용하는 경우 `DB_URL`을 설정합니다.
+- 프로필을 지정하지 않으면 `local`로 실행됩니다. 서버에 배포할 때는 프로필을 반드시 지정합니다.
+- DB 툴로 접속할 때는 `localhost:3307`, 데이터베이스·계정·비밀번호 모두 `pingerprint`를 사용합니다.
+- 로컬 DB를 초기화하려면 `docker compose down -v`를 실행합니다.
 
 ## API 문서
 
