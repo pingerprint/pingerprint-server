@@ -38,6 +38,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 @Slf4j
 @RestControllerAdvice
@@ -174,9 +175,13 @@ public class GlobalExceptionHandler {
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
-  public ResponseEntity<BaseResponse<Void>> handleMessageNotReadable(
+  public ResponseEntity<?> handleMessageNotReadable(
       HttpMessageNotReadableException e, HttpServletRequest request) {
     logClientError(e, request);
+    // JSON 문법 오류처럼 특정 필드를 알 수 없으면 사유 생략
+    if (e.getCause() instanceof MismatchedInputException cause && !cause.getPath().isEmpty()) {
+      return invalidRequest(Map.of(ValidationErrorKey.of(cause), INVALID_FORMAT_MESSAGE));
+    }
     return failure(GlobalErrorCode.INVALID_REQUEST);
   }
 
@@ -191,7 +196,10 @@ public class GlobalExceptionHandler {
   public ResponseEntity<BaseResponse<Void>> handleMethodNotSupported(
       HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
     logClientError(e, request);
-    return failure(GlobalErrorCode.METHOD_NOT_ALLOWED);
+    ErrorCode errorCode = GlobalErrorCode.METHOD_NOT_ALLOWED;
+    return ResponseEntity.status(errorCode.getHttpStatus())
+        .headers(e.getHeaders())
+        .body(BaseResponse.failure(errorCode));
   }
 
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)

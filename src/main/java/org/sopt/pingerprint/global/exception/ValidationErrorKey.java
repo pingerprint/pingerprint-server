@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 /** 검증 실패 응답의 키. 클라이언트가 보낸 이름과 목록 내 위치를 사용. (예: user_id, [0].name, tags[1]) */
 final class ValidationErrorKey {
@@ -59,6 +61,17 @@ final class ValidationErrorKey {
       }
     }
     return hasField ? key : requestName(violation, methodNode, parameterNode) + key;
+  }
+
+  static String of(MismatchedInputException e) {
+    String key = "";
+    for (JacksonException.Reference reference : e.getPath()) {
+      key =
+          reference.getPropertyName() == null
+              ? key + position(reference.getIndex(), null)
+              : join(key, reference.getPropertyName());
+    }
+    return key;
   }
 
   private static String requestName(

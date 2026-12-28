@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -83,7 +84,7 @@ class GlobalExceptionHandlerTest {
     mockMvc
         .perform(get("/test/success-empty"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data").doesNotExist());
+        .andExpect(jsonPath("$.data").doesNotHaveJsonPath());
   }
 
   @Test
@@ -95,7 +96,7 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("GLB-E008"))
         .andExpect(jsonPath("$.message").value("이미 존재하는 리소스입니다."))
-        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.data").doesNotHaveJsonPath())
         .andExpect(content().string(not(containsString("internal-detail"))));
   }
 
@@ -161,13 +162,38 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.data['" + field + "']").value(message));
   }
 
-  @Test
-  @DisplayName("JSON 형식이 잘못되면 400으로 응답한다")
-  void malformedJson() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"{", "", "null", "[]", "{\"name\":}"})
+  @DisplayName("JSON 문법이 틀리거나 본문 전체가 잘못되면 사유 없이 400으로 응답한다")
+  void malformedJson(String body) throws Exception {
     mockMvc
-        .perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content("{"))
+        .perform(post("/test/body").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("GLB-E001"));
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data").doesNotHaveJsonPath());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "/test/object | {\"start\":\"secret\",\"end\":1} | start",
+        "/test/object | {\"end\":1} | start",
+        "/test/nested | {\"range\":{\"start\":1,\"end\":\"secret\"}} | range.end",
+        "/test/nested | {\"ranges\":[{\"start\":1,\"end\":2},{\"start\":\"secret\",\"end\":2}]} | ranges[1].start",
+        "/test/nested | {\"type\":\"secret\"} | type",
+        "/test/ranges | [{\"start\":\"secret\",\"end\":1}] | [0].start"
+      })
+  @DisplayName("JSON 값의 타입이 틀리면 입력값이나 내부 정보 없이 필드 경로를 400으로 응답한다")
+  void jsonTypeMismatch(String url, String body, String field) throws Exception {
+    mockMvc
+        .perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GLB-E001"))
+        .andExpect(jsonPath("$.data.length()").value(1))
+        .andExpect(jsonPath("$.data['" + field + "']").value("요청 값의 형식이 올바르지 않습니다."))
+        .andExpect(content().string(not(containsString("secret"))))
+        .andExpect(content().string(not(containsString("org.sopt"))));
   }
 
   @Test
@@ -185,6 +211,7 @@ class GlobalExceptionHandlerTest {
     mockMvc
         .perform(post("/test/success"))
         .andExpect(status().isMethodNotAllowed())
+        .andExpect(header().string("Allow", containsString("GET")))
         .andExpect(jsonPath("$.code").value("GLB-E006"));
   }
 
@@ -315,6 +342,16 @@ class GlobalExceptionHandlerTest {
 
   @RestController
   static class TestController {
+
+    @PostMapping("/test/nested")
+    BaseResponse<Void> nested(@RequestBody TestNested request) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
+
+    @PostMapping("/test/ranges")
+    BaseResponse<Void> ranges(@RequestBody List<TestRange> ranges) {
+      return BaseResponse.success(GlobalSuccessCode.OK);
+    }
 
     @GetMapping("/test/alias")
     BaseResponse<Void> alias(
@@ -482,6 +519,12 @@ class GlobalExceptionHandlerTest {
   record TestRequest(@NotBlank(message = "이름은 필수입니다.") String name) {}
 
   record TestCondition(Integer size) {}
+
+  enum TestType {
+    A
+  }
+
+  record TestNested(TestRange range, List<TestRange> ranges, TestType type) {}
 
   @ValidRange
   record TestRange(int start, int end) {}
